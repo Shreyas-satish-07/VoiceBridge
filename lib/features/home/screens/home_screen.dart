@@ -6,40 +6,67 @@ import 'package:voicebridge/features/home/widgets/communication_action_card.dart
 import 'package:voicebridge/features/home/widgets/help_dialog.dart';
 import 'package:voicebridge/features/home/widgets/home_header.dart';
 import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
+import 'package:voicebridge/features/speech/controllers/voice_interaction_controller.dart';
 
-/// Accessible home screen for VoiceBridge with integrated Text-to-Speech (TTS).
-///
-/// Implements Milestone 3 capabilities:
-/// - Automatic spoken audio welcome announcement on app launch.
-/// - Accessible Replay Welcome Audio and Stop Speaking controls with text-wrapping resilience.
-/// - Spoken feedback accompanying all button interactions and dialogs.
-/// - Preserves Milestone 2 high-contrast visual identity and accessibility semantics.
+/// Accessible home screen for VoiceBridge with integrated speech recognition
+/// and Text-to-Speech (TTS) voice command interaction.
 class HomeScreen extends StatefulWidget {
   final TtsService? ttsService;
+  final VoiceInteractionController? voiceController;
 
-  const HomeScreen({super.key, this.ttsService});
+  const HomeScreen({super.key, this.ttsService, this.voiceController});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final TtsService _ttsService;
+  late final VoiceInteractionController _voiceController;
+
+  static const String _welcomeMessage =
+      'Welcome to VoiceBridge, your accessible communication assistant. '
+      'Tap Start speaking and say send SMS, send email, or help. '
+      'Voice commands are available, but message composition is not yet enabled.';
 
   @override
   void initState() {
     super.initState();
-    _ttsService = widget.ttsService ?? TtsService.instance;
+    WidgetsBinding.instance.addObserver(this);
 
-    // Initialize TTS and announce audio welcome message once UI is ready
+    _ttsService = widget.ttsService ?? TtsService.instance;
+    _voiceController =
+        widget.voiceController ??
+        VoiceInteractionController(
+          ttsService: _ttsService,
+          onOpenHelp: () {
+            if (mounted) {
+              HelpDialog.show(context);
+            }
+          },
+        );
+
+    // Initialize TTS and speak official welcome announcement after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _ttsService.initialize();
-      await _ttsService.speakWelcomeMessage();
+      await _ttsService.speak(_welcomeMessage);
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _voiceController.handleAppBackgrounded();
+      _ttsService.stop();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _voiceController.dispose();
     _ttsService.stop();
     super.dispose();
   }
@@ -50,7 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required String message,
     required String spokenFeedback,
   }) {
-    // Provide spoken feedback for visually impaired users
+    _voiceController.cancelSession();
     _ttsService.speak(spokenFeedback);
 
     showDialog<void>(
@@ -107,10 +134,10 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: AppTheme.background,
         body: Column(
           children: [
-            // Navy application header (respects top status bar insets)
+            // Navy application header
             const HomeHeader(),
 
-            // Scrollable body respecting bottom navigation insets and supporting vertical scroll
+            // Scrollable body respecting bottom navigation insets
             Expanded(
               child: SafeArea(
                 top: false,
@@ -153,131 +180,162 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       const SizedBox(height: AppTheme.spacingMedium),
 
-                      // Accessible Audio Control (Replay & Stop Speech)
-                      ValueListenableBuilder<TtsState>(
-                        valueListenable: _ttsService.stateNotifier,
-                        builder: (context, ttsState, _) {
-                          final isSpeaking = ttsState == TtsState.playing;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Replay Audio Welcome Button (Wraps cleanly at all font scales)
-                              Semantics(
-                                button: true,
-                                label: 'Replay audio welcome message',
-                                hint: 'Plays spoken welcome and instructions',
-                                child: OutlinedButton(
-                                  onPressed: () =>
-                                      _ttsService.speakWelcomeMessage(),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(
-                                      double.infinity,
-                                      AppTheme.minTouchTargetSize,
-                                    ),
-                                    side: const BorderSide(
-                                      color: AppTheme.border,
-                                      width: 1.5,
-                                    ),
-                                    backgroundColor: AppTheme.surface,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppTheme.spacingMedium,
-                                      vertical: AppTheme.spacingSmall,
-                                    ),
-                                  ),
-                                  child: const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.volume_up,
-                                        color: AppTheme.primaryNavy,
-                                        size: 22,
-                                      ),
-                                      SizedBox(width: AppTheme.spacingSmall),
-                                      Flexible(
-                                        child: Text(
-                                          'Replay Welcome Audio',
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppTheme.primaryNavy,
-                                          ),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-
-                              if (isSpeaking) ...[
-                                const SizedBox(height: AppTheme.spacingSmall),
-                                // Stop Speech Button (appears when speaking)
-                                Semantics(
-                                  button: true,
-                                  label: 'Stop spoken audio',
-                                  hint: 'Interrupts current speech output',
-                                  child: ElevatedButton(
-                                    onPressed: () => _ttsService.stop(),
-                                    style: ElevatedButton.styleFrom(
-                                      minimumSize: const Size(
-                                        double.infinity,
-                                        AppTheme.minTouchTargetSize,
-                                      ),
-                                      backgroundColor: AppTheme.error,
-                                      foregroundColor: AppTheme.onError,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: AppTheme.spacingMedium,
-                                        vertical: AppTheme.spacingSmall,
-                                      ),
-                                    ),
-                                    child: const Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.stop,
-                                          color: AppTheme.onError,
-                                          size: 22,
-                                        ),
-                                        SizedBox(width: AppTheme.spacingSmall),
-                                        Flexible(
-                                          child: Text(
-                                            'Stop Audio',
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppTheme.onError,
-                                            ),
-                                            textAlign: TextAlign.center,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          );
+                      // Replay Welcome Audio Button
+                      OutlinedButton(
+                        onPressed: () {
+                          _voiceController.cancelSession();
+                          _ttsService.speak(_welcomeMessage);
                         },
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(
+                            double.infinity,
+                            AppTheme.minTouchTargetSize,
+                          ),
+                          side: const BorderSide(
+                            color: AppTheme.border,
+                            width: 1.5,
+                          ),
+                          backgroundColor: AppTheme.surface,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppTheme.spacingMedium,
+                            vertical: AppTheme.spacingSmall,
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.volume_up,
+                              color: AppTheme.primaryNavy,
+                              size: 22,
+                            ),
+                            SizedBox(width: AppTheme.spacingSmall),
+                            Flexible(
+                              child: Text(
+                                'Replay Welcome Audio',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primaryNavy,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
 
                       const SizedBox(height: AppTheme.spacingXLarge),
 
                       // Central Voice Interaction Area
-                      Center(
-                        child: VoiceActionButton(
-                          onTap: () {
-                            _showFeatureStatusDialog(
-                              context,
-                              title: 'Voice Interaction Status',
-                              message:
-                                  'Speech recognition and voice commands are not active in Milestone 3.\n\n'
-                                  'Voice command recognition and Speech-to-Text services will be integrated in Milestone 4.',
-                              spokenFeedback: 'Voice interaction is unavailable in this milestone. Speech recognition will be integrated in Milestone 4.',
-                            );
-                          },
-                        ),
+                      ValueListenableBuilder<VoiceInteractionState>(
+                        valueListenable: _voiceController.stateNotifier,
+                        builder: (context, interactionState, _) {
+                          final isListening =
+                              interactionState ==
+                              VoiceInteractionState.listening;
+
+                          return VoiceActionButton(
+                            isListening: isListening,
+                            onTap: () =>
+                                _voiceController.startListeningSession(),
+                            onStop: () => _voiceController.stopListening(),
+                            onCancel: () => _voiceController.cancelSession(),
+                          );
+                        },
+                      ),
+
+                      const SizedBox(height: AppTheme.spacingLarge),
+
+                      // Real-time Speech Transcript Area
+                      ValueListenableBuilder<String>(
+                        valueListenable: _voiceController.currentTranscript,
+                        builder: (context, transcript, _) {
+                          return ValueListenableBuilder<String>(
+                            valueListenable: _voiceController.statusMessage,
+                            builder: (context, statusMsg, _) {
+                              return ValueListenableBuilder<bool>(
+                                valueListenable:
+                                    _voiceController.isFinalTranscript,
+                                builder: (context, isFinal, _) {
+                                  final hasText = transcript.trim().isNotEmpty;
+
+                                  return Semantics(
+                                    liveRegion: true,
+                                    label: hasText
+                                        ? 'Speech transcript: $transcript. Status: $statusMsg'
+                                        : 'Status: $statusMsg',
+                                    child: Container(
+                                      padding: const EdgeInsets.all(
+                                        AppTheme.spacingMedium,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.surface,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: hasText
+                                              ? AppTheme.secondaryTeal
+                                              : AppTheme.border,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                hasText
+                                                    ? Icons.record_voice_over
+                                                    : Icons.info_outline,
+                                                size: 20,
+                                                color: hasText
+                                                    ? AppTheme.secondaryTeal
+                                                    : AppTheme.secondaryText,
+                                              ),
+                                              const SizedBox(
+                                                width: AppTheme.spacingSmall,
+                                              ),
+                                              Text(
+                                                hasText
+                                                    ? (isFinal
+                                                          ? 'Command Recognized:'
+                                                          : 'Hearing...')
+                                                    : 'Status:',
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: hasText
+                                                      ? AppTheme.secondaryTeal
+                                                      : AppTheme.secondaryText,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            hasText ? transcript : statusMsg,
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: hasText
+                                                  ? FontWeight.bold
+                                                  : FontWeight.normal,
+                                              color: hasText
+                                                  ? AppTheme.primaryText
+                                                  : AppTheme.secondaryText,
+                                              height: 1.4,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          );
+                        },
                       ),
 
                       const SizedBox(height: AppTheme.spacingXLarge),
@@ -303,15 +361,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.chat_bubble_outline,
                         title: 'Send SMS',
                         description: 'Compose a text message',
-                        statusLabel: 'Unavailable in Milestone 3',
+                        statusLabel: 'Unavailable in Milestone 4',
                         onTap: () {
                           _showFeatureStatusDialog(
                             context,
                             title: 'SMS Feature Status',
                             message:
-                                'SMS composition and recipient selection are not active in Milestone 3.\n\n'
+                                'SMS composition and recipient selection are not active in Milestone 4.\n\n'
                                 'The voice-guided SMS workflow and Android SMS composer integration will be implemented in upcoming milestones.',
-                            spokenFeedback: 'Send SMS. Compose a text message. This feature will be integrated in upcoming milestones.',
+                            spokenFeedback: 'Send SMS. Compose a text message. SMS composition will be integrated in upcoming milestones.',
                           );
                         },
                       ),
@@ -323,15 +381,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.mail_outline,
                         title: 'Send Email',
                         description: 'Compose an email',
-                        statusLabel: 'Unavailable in Milestone 3',
+                        statusLabel: 'Unavailable in Milestone 4',
                         onTap: () {
                           _showFeatureStatusDialog(
                             context,
                             title: 'Email Feature Status',
                             message:
-                                'Email composition and recipient selection are not active in Milestone 3.\n\n'
+                                'Email composition and recipient selection are not active in Milestone 4.\n\n'
                                 'The voice-guided Email workflow and Android email intent integration will be implemented in upcoming milestones.',
-                            spokenFeedback: 'Send Email. Compose an email. This feature will be integrated in upcoming milestones.',
+                            spokenFeedback: 'Send Email. Compose an email. Email composition will be integrated in upcoming milestones.',
                           );
                         },
                       ),
@@ -341,9 +399,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       // Dedicated Accessible Help & Instructions Action
                       Semantics(
                         button: true,
-                        label: 'Help and Instructions. View app guide and development status.',
+                        label: 'Help and Instructions. View app guide and voice command reference.',
                         child: OutlinedButton.icon(
                           onPressed: () {
+                            _voiceController.cancelSession();
                             _ttsService.speak(
                               'Opening Help and Instructions dialog.',
                             );

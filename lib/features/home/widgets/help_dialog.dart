@@ -3,7 +3,7 @@ import 'package:voicebridge/core/services/tts_service.dart';
 import 'package:voicebridge/core/theme/app_theme.dart';
 
 /// Accessible Help and Instructions dialog accurately communicating
-/// the purpose, intended workflow, and incremental development status of VoiceBridge.
+/// the purpose, supported voice commands, and incremental development status of VoiceBridge.
 class HelpDialog extends StatelessWidget {
   const HelpDialog({super.key});
 
@@ -50,30 +50,37 @@ class HelpDialog extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
-              title: 'Intended Voice Workflow',
+              title: 'How to Use Voice Commands',
               content:
-                  '1. Tap or voice-trigger the assistant.\n'
-                  '2. Speak the communication mode (SMS or Email).\n'
-                  '3. Dictate the recipient and message.\n'
-                  '4. Listen to spoken read-back for verification.\n'
-                  '5. Give explicit voice confirmation to open the native Android composer.',
+                  '1. Tap the central "Start speaking" button to open the microphone.\n'
+                  '2. Speak one of the supported commands clearly.\n'
+                  '3. Tap "Done" to finish or "Cancel" to abort.\n'
+                  '4. Listen to the spoken confirmation from VoiceBridge.',
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
-              title: 'Current Status (Milestone 3)',
+              title: 'Supported Voice Commands',
               content:
+                  '• SMS: "Send SMS", "Send an SMS", "Send a text", "Send a text message", "Compose a message"\n'
+                  '• Email: "Send email", "Send an email", "Compose an email"\n'
+                  '• Help: "Help", "Instructions", "Help me"\n'
+                  '• Repeat: "Repeat instructions", "Read instructions", "Repeat help"\n'
+                  '• Cancel: "Cancel", "Stop", "Never mind"',
+            ),
+            const SizedBox(height: AppTheme.spacingMedium),
+            _buildSection(
+              title: 'Current Status (Milestone 4)',
+              content:
+                  '• Speech recognition (Speech-to-Text) active.\n'
+                  '• Voice command parsing and spoken responses active.\n'
+                  '• Live speech transcript and feedback display active.\n'
                   '• Text-to-Speech (TTS) integration active.\n'
-                  '• Spoken audio welcome announcement on launch.\n'
-                  '• Spoken audio feedback on interactive actions.\n'
-                  '• Accessible Replay Welcome and Stop Audio controls.\n'
-                  '• High-contrast visual layout and TalkBack semantic structure.\n'
-                  '• Note: Speech recognition, SMS, and Email services are not yet active in this milestone.',
+                  '• Note: Message composition (recipient and body dictation) is scheduled for upcoming milestones.',
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
               title: 'Upcoming Milestones',
               content:
-                  '• Milestone 4: Voice command recognition & Speech-to-Text.\n'
                   '• Milestone 5: Voice message composition, read-back & confirmation.\n'
                   '• Milestone 6: Android SMS composer integration.\n'
                   '• Milestone 7: Android Email client integration.\n'
