@@ -99,8 +99,7 @@ class VoiceCommandService {
         type: VoiceCommandType.sms,
         rawText: rawText,
         normalizedText: normalized,
-        spokenFeedback:
-            'SMS command recognized. SMS composition is not available yet.',
+        spokenFeedback: 'Opening SMS recipient selection.',
       );
     }
 
@@ -109,8 +108,7 @@ class VoiceCommandService {
         type: VoiceCommandType.email,
         rawText: rawText,
         normalizedText: normalized,
-        spokenFeedback:
-            'Email command recognized. Email composition is not available yet.',
+        spokenFeedback: 'Opening Email recipient selection.',
       );
     }
 

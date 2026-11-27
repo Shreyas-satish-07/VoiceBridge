@@ -69,19 +69,19 @@ class HelpDialog extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
-              title: 'Current Status (Milestone 4)',
+              title: 'Current Status (Milestone 5)',
               content:
-                  '• Speech recognition (Speech-to-Text) active.\n'
-                  '• Voice command parsing and spoken responses active.\n'
-                  '• Live speech transcript and feedback display active.\n'
-                  '• Text-to-Speech (TTS) integration active.\n'
-                  '• Note: Message composition (recipient and body dictation) is scheduled for upcoming milestones.',
+                  '• Recipient selection active for SMS and Email.\n'
+                  '• Real Android contacts search with local deterministic matching active.\n'
+                  '• Numbered voice candidate choices and destination picker active.\n'
+                  '• Accessible manual recipient entry fallback active.\n'
+                  '• Spoken read-back and explicit confirmation active.\n'
+                  '• Note: Message composition (subject and body dictation) is scheduled for upcoming milestones.',
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
               title: 'Upcoming Milestones',
               content:
-                  '• Milestone 5: Voice message composition, read-back & confirmation.\n'
                   '• Milestone 6: Android SMS composer integration.\n'
                   '• Milestone 7: Android Email client integration.\n'
                   '• Milestone 8: Spoken error recovery & offline robustness.',

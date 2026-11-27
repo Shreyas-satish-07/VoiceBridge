@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/app.dart';
+import 'package:voicebridge/features/contacts/models/recipient.dart';
+import 'package:voicebridge/features/contacts/screens/recipient_selection_screen.dart';
 import 'package:voicebridge/features/home/screens/home_screen.dart';
 import 'package:voicebridge/features/home/widgets/communication_action_card.dart';
 import 'package:voicebridge/features/home/widgets/help_dialog.dart';
@@ -11,6 +13,7 @@ import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
 void main() {
   final List<String> spokenMessages = [];
   const sttChannel = MethodChannel('plugin.csdcorp.com/speech_to_text');
+  const contactsChannel = MethodChannel('flutter_contacts');
 
   setUp(() {
     spokenMessages.clear();
@@ -31,7 +34,8 @@ void main() {
           if (call.method == 'setSpeechRate' ||
               call.method == 'setVolume' ||
               call.method == 'setPitch' ||
-              call.method == 'setLanguage') {
+              call.method == 'setLanguage' ||
+              call.method == 'awaitSpeakCompletion') {
             return 1;
           }
           return 1;
@@ -57,6 +61,21 @@ void main() {
           }
           return true;
         });
+
+    // Mock FlutterContacts platform channel
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(contactsChannel, (MethodCall call) async {
+          if (call.method == 'permissions.check') {
+            return 'granted';
+          }
+          if (call.method == 'permissions.request') {
+            return 'granted';
+          }
+          if (call.method == 'crud.getAll') {
+            return [];
+          }
+          return null;
+        });
   });
 
   tearDown(() {
@@ -64,16 +83,18 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('flutter_tts'), null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(sttChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(contactsChannel, null);
   });
 
-  group('VoiceBridge Milestone 4 Speech Recognition & UI Tests', () {
+  group('VoiceBridge Milestone 5 UI & Navigation Tests', () {
     testWidgets(
-      'Triggers Milestone 4 audio welcome announcement and renders core UI',
+      'Triggers Milestone 5 audio welcome announcement and renders core UI',
       (WidgetTester tester) async {
         await tester.pumpWidget(const VoiceBridgeApp());
         await tester.pumpAndSettle();
 
-        // 1. Verify Milestone 4 Audio Welcome Announcement was spoken
+        // 1. Verify Milestone 5 Audio Welcome Announcement was spoken
         expect(spokenMessages.isNotEmpty, isTrue);
         expect(
           spokenMessages.first,
@@ -81,7 +102,10 @@ void main() {
             'Welcome to VoiceBridge, your accessible communication assistant',
           ),
         );
-        expect(spokenMessages.first, contains('Voice commands are available'));
+        expect(
+          spokenMessages.first,
+          contains('Recipient selection is available'),
+        );
 
         // 2. Verify HomeHeader is present
         expect(find.byType(HomeHeader), findsOneWidget);
@@ -98,10 +122,11 @@ void main() {
         // 5. Verify Speech Transcript Area is present
         expect(find.text('Status:'), findsOneWidget);
 
-        // 6. Verify Communication Action Cards
+        // 6. Verify Communication Action Cards with active status
         expect(find.byType(CommunicationActionCard), findsNWidgets(2));
         expect(find.text('Send SMS'), findsOneWidget);
         expect(find.text('Send Email'), findsOneWidget);
+        expect(find.text('Recipient Selection Active'), findsNWidgets(2));
       },
     );
 
@@ -132,60 +157,41 @@ void main() {
     );
 
     testWidgets(
-      'Tapping Replay Welcome Audio triggers Milestone 4 welcome message',
+      'Tapping SMS and Email cards navigates to RecipientSelectionScreen',
       (WidgetTester tester) async {
         await tester.pumpWidget(const VoiceBridgeApp());
         await tester.pumpAndSettle();
 
-        final initialCount = spokenMessages.length;
-
-        // Tap Replay Welcome Audio
-        await tester.tap(find.text('Replay Welcome Audio'));
-        await tester.pumpAndSettle();
-
-        expect(spokenMessages.length, initialCount + 1);
-        expect(
-          spokenMessages.last,
-          contains(
-            'Welcome to VoiceBridge, your accessible communication assistant',
-          ),
-        );
-      },
-    );
-
-    testWidgets(
-      'Tapping SMS and Email cards triggers spoken feedback and dialogs',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(const VoiceBridgeApp());
-        await tester.pumpAndSettle();
-
-        // Tap SMS card
+        // 1. Tap SMS card
         await tester.ensureVisible(find.text('Send SMS'));
         await tester.tap(find.text('Send SMS'));
         await tester.pumpAndSettle();
 
-        expect(
-          spokenMessages.last,
-          contains('Send SMS. Compose a text message'),
-        );
-        expect(find.text('SMS Feature Status'), findsOneWidget);
-        await tester.tap(find.text('Understood'));
-        await tester.pumpAndSettle();
+        // Verify RecipientSelectionScreen opens for SMS
+        expect(find.byType(RecipientSelectionScreen), findsOneWidget);
+        expect(find.text('SMS Recipient'), findsOneWidget);
 
-        // Tap Email card
+        // Pop back to home screen
+        await tester.tap(find.byTooltip('Cancel and return to home'));
+        await tester.pumpAndSettle();
+        expect(find.byType(RecipientSelectionScreen), findsNothing);
+
+        // 2. Tap Email card
         await tester.ensureVisible(find.text('Send Email'));
         await tester.tap(find.text('Send Email'));
         await tester.pumpAndSettle();
 
-        expect(spokenMessages.last, contains('Send Email. Compose an email'));
-        expect(find.text('Email Feature Status'), findsOneWidget);
-        await tester.tap(find.text('Understood'));
+        // Verify RecipientSelectionScreen opens for Email
+        expect(find.byType(RecipientSelectionScreen), findsOneWidget);
+        expect(find.text('Email Recipient'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Cancel and return to home'));
         await tester.pumpAndSettle();
       },
     );
 
     testWidgets(
-      'HelpDialog opens and displays Milestone 4 voice command instructions',
+      'HelpDialog opens and displays Milestone 5 recipient selection status',
       (WidgetTester tester) async {
         await tester.pumpWidget(const VoiceBridgeApp());
         await tester.pumpAndSettle();
@@ -202,10 +208,9 @@ void main() {
 
         // Verify HelpDialog contents
         expect(find.byType(HelpDialog), findsOneWidget);
-        expect(find.text('Supported Voice Commands'), findsOneWidget);
-        expect(find.text('Current Status (Milestone 4)'), findsOneWidget);
+        expect(find.text('Current Status (Milestone 5)'), findsOneWidget);
         expect(
-          find.textContaining('Speech recognition (Speech-to-Text) active'),
+          find.textContaining('Recipient selection active for SMS and Email'),
           findsOneWidget,
         );
 
@@ -214,6 +219,64 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(HelpDialog), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'RecipientSelectionScreen supports manual entry, validation, and explicit confirmation',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: RecipientSelectionScreen(
+              communicationType: CommunicationType.sms,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to manual entry
+        await tester.ensureVisible(find.text('Enter Recipient Manually'));
+        await tester.tap(find.text('Enter Recipient Manually'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enter Phone Number'), findsOneWidget);
+
+        // Enter invalid short number
+        await tester.enterText(find.byType(TextField), '123');
+        await tester.tap(find.text('Confirm Manual Entry'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Please enter a valid phone number (7 to 15 digits).'),
+          findsOneWidget,
+        );
+
+        // Enter valid number
+        await tester.enterText(find.byType(TextField), '+919876543210');
+        await tester.tap(find.text('Confirm Manual Entry'));
+        await tester.pumpAndSettle();
+
+        // Explicit confirmation card should now be displayed
+        expect(
+          find.widgetWithText(ElevatedButton, 'Confirm Recipient'),
+          findsOneWidget,
+        );
+        expect(find.text('+919876543210'), findsOneWidget);
+
+        // Tap Confirm Recipient
+        await tester.tap(
+          find.widgetWithText(ElevatedButton, 'Confirm Recipient'),
+        );
+        await tester.pumpAndSettle();
+
+        // Success card shown
+        expect(find.text('Recipient Confirmed!'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'SMS message composition and sending will be implemented in Milestone 6.',
+          ),
+          findsOneWidget,
+        );
       },
     );
 

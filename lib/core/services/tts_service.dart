@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -21,6 +23,8 @@ class TtsService {
     TtsState.idle,
   );
   final ValueNotifier<String?> _lastSpokenText = ValueNotifier<String?>(null);
+
+  Completer<void>? _currentSpeakCompleter;
 
   TtsService._internal({FlutterTts? flutterTts})
     : _flutterTts = flutterTts ?? FlutterTts();
@@ -55,6 +59,9 @@ class TtsService {
       await _flutterTts.setSpeechRate(0.5);
       await _flutterTts.setVolume(1.0);
       await _flutterTts.setPitch(1.0);
+      try {
+        await _flutterTts.awaitSpeakCompletion(true);
+      } catch (_) {}
 
       _flutterTts.setStartHandler(() {
         _stateNotifier.value = TtsState.playing;
@@ -62,21 +69,31 @@ class TtsService {
 
       _flutterTts.setCompletionHandler(() {
         _stateNotifier.value = TtsState.stopped;
+        _resolveCompleter();
       });
 
       _flutterTts.setCancelHandler(() {
         _stateNotifier.value = TtsState.stopped;
+        _resolveCompleter();
       });
 
       _flutterTts.setErrorHandler((dynamic message) {
         debugPrint('TtsService error: $message');
         _stateNotifier.value = TtsState.error;
+        _resolveCompleter();
       });
 
       _isInitialized = true;
     } catch (e) {
       debugPrint('Failed to initialize TtsService: $e');
       _stateNotifier.value = TtsState.error;
+    }
+  }
+
+  void _resolveCompleter() {
+    if (_currentSpeakCompleter != null &&
+        !_currentSpeakCompleter!.isCompleted) {
+      _currentSpeakCompleter!.complete();
     }
   }
 
@@ -92,12 +109,51 @@ class TtsService {
     try {
       // Stop ongoing utterance before speaking new message
       await _flutterTts.stop();
+      _resolveCompleter();
       _lastSpokenText.value = cleanText;
       _stateNotifier.value = TtsState.playing;
       await _flutterTts.speak(cleanText);
     } catch (e) {
       debugPrint('Error speaking text: $e');
       _stateNotifier.value = TtsState.error;
+      _resolveCompleter();
+    }
+  }
+
+  /// Speaks the provided [text] and waits until speech playback concludes or times out.
+  ///
+  /// Guarantees mutual exclusivity between speech output and subsequent microphone capture.
+  Future<void> speakAndWait(
+    String text, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final cleanText = text.trim();
+    if (cleanText.isEmpty) return;
+
+    if (!_isInitialized) {
+      await initialize();
+    }
+
+    _resolveCompleter();
+    final completer = Completer<void>();
+    _currentSpeakCompleter = completer;
+
+    try {
+      await _flutterTts.stop();
+      _lastSpokenText.value = cleanText;
+      _stateNotifier.value = TtsState.playing;
+      await _flutterTts.speak(cleanText);
+
+      await completer.future.timeout(
+        timeout,
+        onTimeout: () {
+          _resolveCompleter();
+        },
+      );
+    } catch (e) {
+      debugPrint('Error in speakAndWait: $e');
+      _stateNotifier.value = TtsState.error;
+      _resolveCompleter();
     }
   }
 
@@ -113,6 +169,7 @@ class TtsService {
   Future<void> stop() async {
     try {
       await _flutterTts.stop();
+      _resolveCompleter();
       _stateNotifier.value = TtsState.stopped;
     } catch (e) {
       debugPrint('Error stopping TTS: $e');

@@ -24,8 +24,10 @@ class VoiceInteractionController {
   final TtsService _ttsService;
   final VoiceCommandService _commandService;
 
-  // Callback to trigger Help dialog when "help" voice command is spoken
+  // Callbacks for voice commands
   VoidCallback? onOpenHelp;
+  VoidCallback? onOpenSmsRecipientSelection;
+  VoidCallback? onOpenEmailRecipientSelection;
 
   // Session guard to ensure stale callbacks do not execute
   int _activeSessionId = 0;
@@ -47,6 +49,8 @@ class VoiceInteractionController {
     TtsService? ttsService,
     VoiceCommandService? commandService,
     this.onOpenHelp,
+    this.onOpenSmsRecipientSelection,
+    this.onOpenEmailRecipientSelection,
   }) : _sttService = sttService ?? SttService.instance,
        _ttsService = ttsService ?? TtsService.instance,
        _commandService = commandService ?? const VoiceCommandService();
@@ -198,7 +202,19 @@ class VoiceInteractionController {
         break;
 
       case VoiceCommandType.sms:
+        _stateNotifier.value = VoiceInteractionState.idle;
+        _statusMessage.value = command.spokenFeedback;
+        await _speakGuardedResponse(sessionId, command.spokenFeedback);
+        if (!_isDisposed) onOpenSmsRecipientSelection?.call();
+        break;
+
       case VoiceCommandType.email:
+        _stateNotifier.value = VoiceInteractionState.idle;
+        _statusMessage.value = command.spokenFeedback;
+        await _speakGuardedResponse(sessionId, command.spokenFeedback);
+        if (!_isDisposed) onOpenEmailRecipientSelection?.call();
+        break;
+
       case VoiceCommandType.unknown:
         _stateNotifier.value = VoiceInteractionState.idle;
         _statusMessage.value = command.spokenFeedback;

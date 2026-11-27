@@ -43,7 +43,10 @@ void main() {
           VoiceCommandType.sms,
           reason: 'Failed to recognize SMS variation: "$input"',
         );
-        expect(command.spokenFeedback, contains('SMS command recognized'));
+        expect(
+          command.spokenFeedback,
+          contains('Opening SMS recipient selection'),
+        );
       }
     });
 
@@ -65,7 +68,10 @@ void main() {
           VoiceCommandType.email,
           reason: 'Failed to recognize Email variation: "$input"',
         );
-        expect(command.spokenFeedback, contains('Email command recognized'));
+        expect(
+          command.spokenFeedback,
+          contains('Opening Email recipient selection'),
+        );
       }
     });
 

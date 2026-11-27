@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/core/services/tts_service.dart';
 import 'package:voicebridge/core/theme/app_theme.dart';
+import 'package:voicebridge/features/contacts/models/recipient.dart';
+import 'package:voicebridge/features/contacts/screens/recipient_selection_screen.dart';
 import 'package:voicebridge/features/home/widgets/communication_action_card.dart';
 import 'package:voicebridge/features/home/widgets/help_dialog.dart';
 import 'package:voicebridge/features/home/widgets/home_header.dart';
@@ -27,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _welcomeMessage =
       'Welcome to VoiceBridge, your accessible communication assistant. '
       'Tap Start speaking and say send SMS, send email, or help. '
-      'Voice commands are available, but message composition is not yet enabled.';
+      'Recipient selection is available, while message composition is not yet enabled.';
 
   @override
   void initState() {
@@ -42,6 +44,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onOpenHelp: () {
             if (mounted) {
               HelpDialog.show(context);
+            }
+          },
+          onOpenSmsRecipientSelection: () {
+            if (mounted) {
+              _navigateToRecipientSelection(CommunicationType.sms);
+            }
+          },
+          onOpenEmailRecipientSelection: () {
+            if (mounted) {
+              _navigateToRecipientSelection(CommunicationType.email);
             }
           },
         );
@@ -71,51 +83,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _showFeatureStatusDialog(
-    BuildContext context, {
-    required String title,
-    required String message,
-    required String spokenFeedback,
-  }) {
+  void _navigateToRecipientSelection(CommunicationType type) {
     _voiceController.cancelSession();
-    _ttsService.speak(spokenFeedback);
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.primaryText,
-          ),
-        ),
-        content: Text(
-          message,
-          style: const TextStyle(
-            fontSize: 16,
-            color: AppTheme.secondaryText,
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () {
-              _ttsService.stop();
-              Navigator.of(dialogContext).pop();
-            },
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(
-                AppTheme.minTouchTargetSize,
-                AppTheme.minTouchTargetSize,
-              ),
-              backgroundColor: AppTheme.primaryNavy,
-              foregroundColor: AppTheme.onPrimaryNavy,
-            ),
-            child: const Text('Understood'),
-          ),
-        ],
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RecipientSelectionScreen(communicationType: type),
       ),
     );
   }
@@ -360,18 +332,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       CommunicationActionCard(
                         icon: Icons.chat_bubble_outline,
                         title: 'Send SMS',
-                        description: 'Compose a text message',
-                        statusLabel: 'Unavailable in Milestone 4',
-                        onTap: () {
-                          _showFeatureStatusDialog(
-                            context,
-                            title: 'SMS Feature Status',
-                            message:
-                                'SMS composition and recipient selection are not active in Milestone 4.\n\n'
-                                'The voice-guided SMS workflow and Android SMS composer integration will be implemented in upcoming milestones.',
-                            spokenFeedback: 'Send SMS. Compose a text message. SMS composition will be integrated in upcoming milestones.',
-                          );
-                        },
+                        description: 'Select recipient to compose SMS',
+                        statusLabel: 'Recipient Selection Active',
+                        onTap: () => _navigateToRecipientSelection(
+                          CommunicationType.sms,
+                        ),
                       ),
 
                       const SizedBox(height: AppTheme.spacingMedium),
@@ -380,18 +345,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       CommunicationActionCard(
                         icon: Icons.mail_outline,
                         title: 'Send Email',
-                        description: 'Compose an email',
-                        statusLabel: 'Unavailable in Milestone 4',
-                        onTap: () {
-                          _showFeatureStatusDialog(
-                            context,
-                            title: 'Email Feature Status',
-                            message:
-                                'Email composition and recipient selection are not active in Milestone 4.\n\n'
-                                'The voice-guided Email workflow and Android email intent integration will be implemented in upcoming milestones.',
-                            spokenFeedback: 'Send Email. Compose an email. Email composition will be integrated in upcoming milestones.',
-                          );
-                        },
+                        description: 'Select recipient to compose email',
+                        statusLabel: 'Recipient Selection Active',
+                        onTap: () => _navigateToRecipientSelection(
+                          CommunicationType.email,
+                        ),
                       ),
 
                       const SizedBox(height: AppTheme.spacingLarge),
