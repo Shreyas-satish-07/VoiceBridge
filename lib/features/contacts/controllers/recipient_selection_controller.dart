@@ -742,7 +742,7 @@ class RecipientSelectionController {
     _stateNotifier.value = RecipientSelectionState.confirmed;
     final confirmedMsg = communicationType == CommunicationType.sms
         ? 'Recipient confirmed. Proceeding to message composition.'
-        : 'Recipient confirmed. Email composition is not available yet.';
+        : 'Recipient confirmed. Proceeding to email composition.';
     _statusMessageNotifier.value = confirmedMsg;
 
     await _ttsService.speak(confirmedMsg);

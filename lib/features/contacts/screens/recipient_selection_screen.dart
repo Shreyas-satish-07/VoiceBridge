@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/core/theme/app_theme.dart';
+import 'package:voicebridge/features/communication/screens/email_composition_screen.dart';
 import 'package:voicebridge/features/communication/screens/sms_composition_screen.dart';
 import 'package:voicebridge/features/contacts/controllers/recipient_selection_controller.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
@@ -652,7 +653,7 @@ class _RecipientSelectionScreenState extends State<RecipientSelectionScreen>
                 child: Text(
                   widget.communicationType == CommunicationType.sms
                       ? 'Recipient confirmed. You can now compose and dictate your SMS message.'
-                      : 'Email message composition and sending will be implemented in Milestone 7.',
+                      : 'Recipient confirmed. You can now compose and dictate your email.',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppTheme.secondaryText,
@@ -661,49 +662,60 @@ class _RecipientSelectionScreenState extends State<RecipientSelectionScreen>
                 ),
               ),
               const SizedBox(height: AppTheme.spacingLarge),
-              if (widget.communicationType == CommunicationType.sms) ...[
-                Semantics(
-                  button: true,
-                  label: widget.isChangeRecipient
-                      ? 'Select this recipient and return to message draft'
-                      : 'Proceed to compose SMS message',
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      if (recipient != null) {
-                        if (widget.isChangeRecipient) {
-                          Navigator.of(context).pop(recipient);
-                        } else {
+              Semantics(
+                button: true,
+                label: widget.isChangeRecipient
+                    ? 'Select this recipient and return to draft'
+                    : (widget.communicationType == CommunicationType.sms
+                          ? 'Proceed to compose SMS message'
+                          : 'Proceed to compose email message'),
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    if (recipient != null) {
+                      if (widget.isChangeRecipient) {
+                        Navigator.of(context).pop(recipient);
+                      } else {
+                        if (widget.communicationType == CommunicationType.sms) {
                           Navigator.of(context).pushReplacement(
                             MaterialPageRoute(
                               builder: (_) =>
                                   SmsCompositionScreen(recipient: recipient),
                             ),
                           );
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  EmailCompositionScreen(recipient: recipient),
+                            ),
+                          );
                         }
                       }
-                    },
-                    icon: const Icon(Icons.edit_note, size: 24),
-                    label: Text(
-                      widget.isChangeRecipient
-                          ? 'Select This Recipient'
-                          : 'Compose SMS Message',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(
-                        double.infinity,
-                        AppTheme.minTouchTargetSize,
-                      ),
-                      backgroundColor: AppTheme.secondaryTeal,
-                      foregroundColor: AppTheme.onSecondaryTeal,
+                    }
+                  },
+                  icon: const Icon(Icons.edit_note, size: 24),
+                  label: Text(
+                    widget.isChangeRecipient
+                        ? 'Select This Recipient'
+                        : (widget.communicationType == CommunicationType.sms
+                              ? 'Compose SMS Message'
+                              : 'Compose Email Message'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(
+                      double.infinity,
+                      AppTheme.minTouchTargetSize,
+                    ),
+                    backgroundColor: AppTheme.secondaryTeal,
+                    foregroundColor: AppTheme.onSecondaryTeal,
+                  ),
                 ),
-                const SizedBox(height: AppTheme.spacingSmall),
-              ],
+              ),
+              const SizedBox(height: AppTheme.spacingSmall),
               OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(),
                 style: OutlinedButton.styleFrom(

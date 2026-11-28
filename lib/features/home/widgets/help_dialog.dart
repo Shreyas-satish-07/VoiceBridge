@@ -80,20 +80,30 @@ class HelpDialog extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
-              title: 'Current Status (Milestone 6)',
+              title: 'How to Compose Email with Voice',
               content:
-                  '• Voice-guided SMS recipient selection & composition active.\n'
+                  '1. Select Recipient: Say "Send email" or tap the Email card. Select a contact or speak an email address.\n'
+                  '2. Dictate Subject: When prompted, speak your email subject (or say "skip" for no subject).\n'
+                  '3. Dictate Body: Speak your email body naturally.\n'
+                  '4. Review or Continue: Say "Continue dictating" to add more text, or edit fields manually.\n'
+                  '5. Review & Confirm: Listen to the complete read-back. Say "Confirm" to launch your email app.\n'
+                  '6. Send: The official Android email app opens with recipient, subject, and body populated. Use its Send button to complete sending.\n'
+                  '7. Cancel: Say "Cancel" at any time to abort safely.',
+            ),
+            const SizedBox(height: AppTheme.spacingMedium),
+            _buildSection(
+              title: 'Current Status (Milestone 7)',
+              content:
+                  '• Voice-guided SMS & Email recipient selection and composition active.\n'
                   '• Real Android contacts search with intelligent matching active.\n'
-                  '• Dictation, continuous appending, and manual editing active.\n'
-                  '• Explicit final confirmation and Android SMS composer integration active.\n'
-                  '• Email recipient selection with intelligent suggestions active (Email composition scheduled for Milestone 7).',
+                  '• Email address normalization, spoken symbol conversion, and nearest suggestions active.\n'
+                  '• Subject and body dictation, continuous appending, and manual editing active.\n'
+                  '• Explicit final confirmation and Android Email client integration active.',
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
               title: 'Upcoming Milestones',
-              content:
-                  '• Milestone 7: Voice-based Email composition and Android email client integration.\n'
-                  '• Milestone 8: Spoken error recovery, accessibility refinement, and offline robustness.',
+              content: '• Milestone 8: Spoken error recovery, accessibility refinement, and offline robustness.',
             ),
           ],
         ),

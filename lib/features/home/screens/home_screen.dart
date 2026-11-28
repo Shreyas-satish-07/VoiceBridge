@@ -29,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _welcomeMessage =
       'Welcome to VoiceBridge, your accessible communication assistant. '
       'Tap Start speaking and say send SMS, send email, or help. '
-      'SMS recipient selection and message composition are active.';
+      'SMS and email recipient selection and message composition are active.';
 
   @override
   void initState() {
@@ -347,8 +347,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       CommunicationActionCard(
                         icon: Icons.mail_outline,
                         title: 'Send Email',
-                        description: 'Select recipient to compose email',
-                        statusLabel: 'Recipient Selection Active',
+                        description: 'Select recipient, dictate subject, and compose email',
+                        statusLabel: 'Email Composition Active',
                         onTap: () => _navigateToRecipientSelection(
                           CommunicationType.email,
                         ),

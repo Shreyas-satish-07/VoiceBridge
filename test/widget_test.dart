@@ -2,8 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/app.dart';
+import 'package:voicebridge/core/services/tts_service.dart';
+import 'package:voicebridge/features/communication/controllers/email_composition_controller.dart';
 import 'package:voicebridge/features/communication/controllers/sms_composition_controller.dart';
+import 'package:voicebridge/features/communication/screens/email_composition_screen.dart';
 import 'package:voicebridge/features/communication/screens/sms_composition_screen.dart';
+import 'package:voicebridge/features/communication/services/email_service.dart';
 import 'package:voicebridge/features/communication/services/sms_service.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
 import 'package:voicebridge/features/contacts/screens/recipient_selection_screen.dart';
@@ -12,6 +16,7 @@ import 'package:voicebridge/features/home/widgets/communication_action_card.dart
 import 'package:voicebridge/features/home/widgets/help_dialog.dart';
 import 'package:voicebridge/features/home/widgets/home_header.dart';
 import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
+import 'package:voicebridge/features/speech/services/stt_service.dart';
 
 class _WidgetTestSmsLauncher implements SmsLauncher {
   Uri? launchedUri;
@@ -21,6 +26,19 @@ class _WidgetTestSmsLauncher implements SmsLauncher {
 
   @override
   Future<bool> launchSms(Uri uri) async {
+    launchedUri = uri;
+    return true;
+  }
+}
+
+class _WidgetTestEmailLauncher implements EmailLauncher {
+  Uri? launchedUri;
+
+  @override
+  Future<bool> canLaunchEmail(Uri uri) async => true;
+
+  @override
+  Future<bool> launchEmail(Uri uri) async {
     launchedUri = uri;
     return true;
   }
@@ -103,14 +121,14 @@ void main() {
         .setMockMethodCallHandler(contactsChannel, null);
   });
 
-  group('VoiceBridge Milestone 5 UI & Navigation Tests', () {
+  group('VoiceBridge Milestone 7 UI & Navigation Tests', () {
     testWidgets(
-      'Triggers Milestone 5 audio welcome announcement and renders core UI',
+      'Triggers Milestone 7 audio welcome announcement and renders core UI',
       (WidgetTester tester) async {
         await tester.pumpWidget(const VoiceBridgeApp());
         await tester.pumpAndSettle();
 
-        // 1. Verify Milestone 5 Audio Welcome Announcement was spoken
+        // 1. Verify Milestone 7 Audio Welcome Announcement was spoken
         expect(spokenMessages.isNotEmpty, isTrue);
         expect(
           spokenMessages.first,
@@ -121,7 +139,7 @@ void main() {
         expect(
           spokenMessages.first,
           contains(
-            'SMS recipient selection and message composition are active',
+            'SMS and email recipient selection and message composition are active',
           ),
         );
 
@@ -145,7 +163,7 @@ void main() {
         expect(find.text('Send SMS'), findsOneWidget);
         expect(find.text('Send Email'), findsOneWidget);
         expect(find.text('SMS Composition Active'), findsOneWidget);
-        expect(find.text('Recipient Selection Active'), findsOneWidget);
+        expect(find.text('Email Composition Active'), findsOneWidget);
       },
     );
 
@@ -210,7 +228,7 @@ void main() {
     );
 
     testWidgets(
-      'HelpDialog opens and displays Milestone 5 recipient selection status',
+      'HelpDialog opens and displays Milestone 7 status and email instructions',
       (WidgetTester tester) async {
         await tester.pumpWidget(const VoiceBridgeApp());
         await tester.pumpAndSettle();
@@ -227,10 +245,11 @@ void main() {
 
         // Verify HelpDialog contents
         expect(find.byType(HelpDialog), findsOneWidget);
-        expect(find.text('Current Status (Milestone 6)'), findsOneWidget);
+        expect(find.text('How to Compose Email with Voice'), findsOneWidget);
+        expect(find.text('Current Status (Milestone 7)'), findsOneWidget);
         expect(
           find.textContaining(
-            'Voice-guided SMS recipient selection & composition active',
+            'Voice-guided SMS & Email recipient selection and composition active',
           ),
           findsOneWidget,
         );
@@ -244,7 +263,7 @@ void main() {
     );
 
     testWidgets(
-      'RecipientSelectionScreen supports manual entry, validation, and explicit confirmation',
+      'RecipientSelectionScreen supports manual entry, validation, and explicit confirmation for SMS',
       (WidgetTester tester) async {
         await tester.pumpWidget(
           const MaterialApp(
@@ -299,6 +318,62 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Compose SMS Message'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'RecipientSelectionScreen supports manual entry, validation, and explicit confirmation for Email',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: RecipientSelectionScreen(
+              communicationType: CommunicationType.email,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to manual entry
+        await tester.ensureVisible(find.text('Enter Recipient Manually'));
+        await tester.tap(find.text('Enter Recipient Manually'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enter Email Address'), findsOneWidget);
+
+        // Enter invalid email
+        await tester.enterText(find.byType(TextField), 'invalid-email');
+        await tester.tap(find.text('Confirm Manual Entry'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Missing "@" symbol'), findsOneWidget);
+
+        // Enter valid email
+        await tester.enterText(find.byType(TextField), 'team@example.com');
+        await tester.tap(find.text('Confirm Manual Entry'));
+        await tester.pumpAndSettle();
+
+        // Explicit confirmation card should now be displayed
+        expect(
+          find.widgetWithText(ElevatedButton, 'Confirm Recipient'),
+          findsOneWidget,
+        );
+        expect(find.text('team@example.com'), findsOneWidget);
+
+        // Tap Confirm Recipient
+        await tester.tap(
+          find.widgetWithText(ElevatedButton, 'Confirm Recipient'),
+        );
+        await tester.pumpAndSettle();
+
+        // Success card shown
+        expect(find.text('Recipient Confirmed!'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'Recipient confirmed. You can now compose and dictate your email.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Compose Email Message'), findsOneWidget);
       },
     );
 
@@ -358,6 +433,111 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Return to Home'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'EmailCompositionScreen renders recipient, subject, body, and opens Email composer',
+      (WidgetTester tester) async {
+        const testRecipient = ConfirmedRecipient(
+          type: CommunicationType.email,
+          displayName: 'Dr. Anita',
+          destination: 'anita@clinic.org',
+          label: 'Work',
+        );
+
+        final mockLauncher = _WidgetTestEmailLauncher();
+        final testController = EmailCompositionController(
+          initialRecipient: testRecipient,
+          initialSubject: 'Appointment Follow-up',
+          initialBody: 'Thank you for the consultation.',
+          emailService: EmailService(launcher: mockLauncher),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: EmailCompositionScreen(
+              recipient: testRecipient,
+              controller: testController,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Verify Confirmed Recipient Card
+        expect(find.text('Dr. Anita'), findsOneWidget);
+        expect(find.text('anita@clinic.org'), findsOneWidget);
+        expect(find.text('Change'), findsOneWidget);
+
+        // 2. Verify Subject and Body Input Fields
+        expect(find.text('Appointment Follow-up'), findsOneWidget);
+        expect(find.text('Thank you for the consultation.'), findsOneWidget);
+        expect(find.text('31 characters'), findsOneWidget);
+
+        // 3. Verify Action Buttons
+        expect(find.text('Open Email App'), findsOneWidget);
+        expect(find.text('Continue Dictating Body'), findsOneWidget);
+        expect(find.text('Read Email Aloud'), findsOneWidget);
+        expect(find.text('Review & Verify'), findsOneWidget);
+
+        // 4. Tap Open Email App
+        await tester.ensureVisible(find.text('Open Email App'));
+        await tester.tap(find.text('Open Email App'));
+        await tester.pumpAndSettle();
+
+        // Verify Composer Opened Banner
+        expect(find.text('Email Application Opened'), findsOneWidget);
+        expect(
+          find.text(
+            'Review the email and use its Send button to complete sending.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Return to Home'), findsOneWidget);
+
+        testController.dispose();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await SttService.instance.cancelListening();
+        await TtsService.instance.stop();
+      },
+    );
+
+    testWidgets(
+      'EmailCompositionScreen renders without overflow at 200% font scale',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1280);
+        tester.view.devicePixelRatio = 2.0;
+
+        const testRecipient = ConfirmedRecipient(
+          type: CommunicationType.email,
+          displayName: 'Dr. Anita',
+          destination: 'anita@clinic.org',
+          label: 'Work',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(2.0),
+                size: Size(400, 640),
+              ),
+              child: const EmailCompositionScreen(recipient: testRecipient),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Compose Email'), findsOneWidget);
+        expect(find.text('Dr. Anita'), findsOneWidget);
+        expect(find.text('Open Email App'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await SttService.instance.cancelListening();
+        await TtsService.instance.stop();
+        addTearDown(() => tester.view.reset());
       },
     );
 
@@ -424,6 +604,7 @@ void main() {
       expect(find.text('Replay Welcome Audio'), findsOneWidget);
       expect(find.text('Start speaking'), findsOneWidget);
       expect(find.text('Send SMS'), findsOneWidget);
+      expect(find.text('Send Email'), findsOneWidget);
 
       addTearDown(() => tester.view.reset());
     });
