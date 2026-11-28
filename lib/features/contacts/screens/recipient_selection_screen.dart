@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/core/theme/app_theme.dart';
+import 'package:voicebridge/features/communication/screens/sms_composition_screen.dart';
 import 'package:voicebridge/features/contacts/controllers/recipient_selection_controller.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
+import 'package:voicebridge/features/contacts/services/contacts_service.dart';
 import 'package:voicebridge/features/contacts/widgets/contact_candidate_tile.dart';
 import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
 
@@ -11,11 +13,13 @@ import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
 class RecipientSelectionScreen extends StatefulWidget {
   final CommunicationType communicationType;
   final RecipientSelectionController? controller;
+  final bool isChangeRecipient;
 
   const RecipientSelectionScreen({
     super.key,
     required this.communicationType,
     this.controller,
+    this.isChangeRecipient = false,
   });
 
   @override
@@ -257,12 +261,205 @@ class _RecipientSelectionScreenState extends State<RecipientSelectionScreen>
       case RecipientSelectionState.manualEntry:
         return _buildManualEntryForm();
 
+      case RecipientSelectionState.suggestingEmails:
+        return _buildEmailSuggestionsCard();
+
       case RecipientSelectionState.cancelled:
         return _buildCancelledCard();
 
       default:
         return _buildDefaultSearchAndOptions();
     }
+  }
+
+  /// Email Suggestions Card displaying nearest matching saved contacts.
+  Widget _buildEmailSuggestionsCard() {
+    return ValueListenableBuilder<List<EmailSuggestion>>(
+      valueListenable: _controller.emailSuggestionsNotifier,
+      builder: (context, suggestions, _) {
+        final entered = _controller.pendingManualEmail ?? '';
+
+        return Container(
+          padding: const EdgeInsets.all(AppTheme.spacingMedium),
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.secondaryTeal, width: 2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Row(
+                children: [
+                  Icon(
+                    Icons.contact_mail_outlined,
+                    color: AppTheme.secondaryTeal,
+                    size: 26,
+                  ),
+                  SizedBox(width: AppTheme.spacingSmall),
+                  Expanded(
+                    child: Text(
+                      'Saved Email Suggestions',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryNavy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTheme.spacingSmall),
+              const Text(
+                'We found saved contacts that match your speech. Tap one to select, or keep your entered address below:',
+                style: TextStyle(fontSize: 14, color: AppTheme.secondaryText),
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              for (int i = 0; i < suggestions.length && i < 5; i++) ...[
+                Semantics(
+                  button: true,
+                  label:
+                      'Suggestion ${i + 1}: ${suggestions[i].contactName ?? "Unknown"} ${suggestions[i].email}. Tap to select.',
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        _controller.selectEmailSuggestion(suggestions[i]),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(
+                        double.infinity,
+                        AppTheme.minTouchTargetSize,
+                      ),
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.all(AppTheme.spacingMedium),
+                      side: const BorderSide(
+                        color: AppTheme.border,
+                        width: 1.5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${i + 1}.',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryNavy,
+                          ),
+                        ),
+                        const SizedBox(width: AppTheme.spacingSmall),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (suggestions[i].contactName != null)
+                                Text(
+                                  suggestions[i].contactName!,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.primaryText,
+                                  ),
+                                ),
+                              Text(
+                                suggestions[i].email,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.secondaryTeal,
+                                ),
+                              ),
+                              Text(
+                                suggestions[i].label,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right,
+                          color: AppTheme.secondaryTeal,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppTheme.spacingSmall),
+              ],
+
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // Use My Entered Address Button
+              if (entered.isNotEmpty) ...[
+                Semantics(
+                  button: true,
+                  label: 'Use my entered address: $entered',
+                  child: ElevatedButton.icon(
+                    onPressed: () => _controller.proceedWithEnteredEmail(),
+                    icon: const Icon(Icons.arrow_forward, size: 22),
+                    label: Text(
+                      'Use My Entered Address: $entered',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(
+                        double.infinity,
+                        AppTheme.minTouchTargetSize,
+                      ),
+                      backgroundColor: AppTheme.primaryNavy,
+                      foregroundColor: AppTheme.onPrimaryNavy,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppTheme.spacingSmall + 4,
+                        horizontal: AppTheme.spacingMedium,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppTheme.spacingSmall),
+              ],
+
+              // Retry Manual Entry Button
+              OutlinedButton.icon(
+                onPressed: () => _controller.switchToManualEntry(),
+                icon: const Icon(Icons.edit, size: 20),
+                label: const Text('Edit / Re-enter Address'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(
+                    double.infinity,
+                    AppTheme.minTouchTargetSize,
+                  ),
+                  foregroundColor: AppTheme.primaryNavy,
+                  side: const BorderSide(color: AppTheme.border, width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: AppTheme.spacingSmall),
+
+              // Cancel Button
+              TextButton(
+                onPressed: () => _controller.cancelWorkflow(),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   /// Explicit Recipient Confirmation Card.
@@ -454,7 +651,7 @@ class _RecipientSelectionScreenState extends State<RecipientSelectionScreen>
                 ),
                 child: Text(
                   widget.communicationType == CommunicationType.sms
-                      ? 'SMS message composition and sending will be implemented in Milestone 6.'
+                      ? 'Recipient confirmed. You can now compose and dictate your SMS message.'
                       : 'Email message composition and sending will be implemented in Milestone 7.',
                   style: const TextStyle(
                     fontSize: 14,
@@ -464,15 +661,57 @@ class _RecipientSelectionScreenState extends State<RecipientSelectionScreen>
                 ),
               ),
               const SizedBox(height: AppTheme.spacingLarge),
-              ElevatedButton(
+              if (widget.communicationType == CommunicationType.sms) ...[
+                Semantics(
+                  button: true,
+                  label: widget.isChangeRecipient
+                      ? 'Select this recipient and return to message draft'
+                      : 'Proceed to compose SMS message',
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      if (recipient != null) {
+                        if (widget.isChangeRecipient) {
+                          Navigator.of(context).pop(recipient);
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  SmsCompositionScreen(recipient: recipient),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.edit_note, size: 24),
+                    label: Text(
+                      widget.isChangeRecipient
+                          ? 'Select This Recipient'
+                          : 'Compose SMS Message',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(
+                        double.infinity,
+                        AppTheme.minTouchTargetSize,
+                      ),
+                      backgroundColor: AppTheme.secondaryTeal,
+                      foregroundColor: AppTheme.onSecondaryTeal,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppTheme.spacingSmall),
+              ],
+              OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(),
-                style: ElevatedButton.styleFrom(
+                style: OutlinedButton.styleFrom(
                   minimumSize: const Size(
                     double.infinity,
                     AppTheme.minTouchTargetSize,
                   ),
-                  backgroundColor: AppTheme.primaryNavy,
-                  foregroundColor: AppTheme.onPrimaryNavy,
+                  foregroundColor: AppTheme.primaryNavy,
                 ),
                 child: const Text('Back to Home'),
               ),

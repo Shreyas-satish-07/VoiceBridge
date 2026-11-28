@@ -1,3 +1,5 @@
+import 'package:voicebridge/features/contacts/services/email_normalizer.dart';
+
 /// Supported communication channels for recipient selection.
 enum CommunicationType { sms, email }
 
@@ -171,47 +173,12 @@ String formatPhoneNumberForSpeech(String phone) {
   return buffer.toString().trim();
 }
 
-/// Normalizes email addresses, handling spoken "at" and "dot" replacements.
-String normalizeEmail(String raw) {
-  String text = raw.trim().toLowerCase();
-  if (text.isEmpty) return '';
+/// Normalizes email addresses using [EmailNormalizer].
+String normalizeEmail(String raw) => EmailNormalizer.normalize(raw);
 
-  // Only convert spoken "at" if there is no literal '@' already
-  if (!text.contains('@')) {
-    text = text.replaceAll(
-      RegExp(r'\s+(?:at the rate of|at the rate|at)\s+'),
-      '@',
-    );
-    text = text.replaceAll(
-      RegExp(r'^(?:at the rate of|at the rate|at)\s+'),
-      '@',
-    );
-  }
+/// Validates basic RFC 5322 email syntax using [EmailNormalizer].
+bool isValidEmail(String raw) => EmailNormalizer.validate(raw).isValid;
 
-  // Only convert spoken "dot" if surrounded by space or next to word boundary
-  text = text.replaceAll(RegExp(r'\s+dot\s+|\s+dot\b|\bdot\s+'), '.');
-
-  // Strip all internal whitespace
-  text = text.replaceAll(RegExp(r'\s+'), '');
-
-  return text;
-}
-
-/// Validates basic RFC 5322 email syntax.
-bool isValidEmail(String raw) {
-  final normalized = normalizeEmail(raw);
-  if (normalized.isEmpty) return false;
-
-  final emailRegex = RegExp(
-    r'^[a-zA-Z0-9.!#$%&’*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$',
-  );
-  return emailRegex.hasMatch(normalized);
-}
-
-/// Formats an email address for natural, clear spoken Text-to-Speech articulation.
-String formatEmailForSpeech(String email) {
-  final normalized = normalizeEmail(email);
-  if (normalized.isEmpty) return '';
-
-  return normalized.replaceAll('@', ' at ').replaceAll('.', ' dot ');
-}
+/// Formats an email address for natural, clear spoken Text-to-Speech articulation using [EmailNormalizer].
+String formatEmailForSpeech(String email) =>
+    EmailNormalizer.formatForSpeech(email);

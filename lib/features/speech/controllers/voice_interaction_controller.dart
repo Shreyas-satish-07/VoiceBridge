@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:voicebridge/core/services/tts_service.dart';
+import 'package:voicebridge/features/speech/models/speech_recognition_config.dart';
 import 'package:voicebridge/features/speech/models/voice_command.dart';
 import 'package:voicebridge/features/speech/services/stt_service.dart';
 import 'package:voicebridge/features/speech/services/voice_command_service.dart';
@@ -99,10 +100,20 @@ class VoiceInteractionController {
       onStatus: (status) {
         if (_isDisposed || sessionId != _activeSessionId) return;
         debugPrint('Session $sessionId STT status: $status');
-        if (status == 'notListening' &&
-            _stateNotifier.value == VoiceInteractionState.listening &&
-            !_hasProcessedFinalResult) {
-          _handleNoSpeechOrTimeout(sessionId);
+        if (status == 'notListening') {
+          // Microphone stopped capturing audio; wait for final results without falsely aborting
+          if (_stateNotifier.value == VoiceInteractionState.listening) {
+            _stateNotifier.value = VoiceInteractionState.processing;
+          }
+        } else if (status == 'done') {
+          if (!_hasProcessedFinalResult) {
+            if (_currentTranscript.value.trim().isNotEmpty) {
+              _hasProcessedFinalResult = true;
+              _processFinalCommand(sessionId, _currentTranscript.value);
+            } else {
+              _handleNoSpeechOrTimeout(sessionId);
+            }
+          }
         }
       },
     );
@@ -123,6 +134,7 @@ class VoiceInteractionController {
     _statusMessage.value = 'Listening... Speak a command.';
 
     final started = await _sttService.startListening(
+      context: SpeechRecognitionContext.generalCommand,
       onResult: (recognizedWords, isFinal) {
         if (_isDisposed || sessionId != _activeSessionId) return;
         _handleRecognitionResult(sessionId, recognizedWords, isFinal);
@@ -187,7 +199,7 @@ class VoiceInteractionController {
       case VoiceCommandType.help:
         _stateNotifier.value = VoiceInteractionState.idle;
         _statusMessage.value = 'Opening Help & Instructions.';
-        await _speakGuardedResponse(sessionId, command.spokenFeedback);
+        _speakGuardedResponse(sessionId, command.spokenFeedback);
         if (!_isDisposed) onOpenHelp?.call();
         break;
 
@@ -204,14 +216,14 @@ class VoiceInteractionController {
       case VoiceCommandType.sms:
         _stateNotifier.value = VoiceInteractionState.idle;
         _statusMessage.value = command.spokenFeedback;
-        await _speakGuardedResponse(sessionId, command.spokenFeedback);
+        _speakGuardedResponse(sessionId, command.spokenFeedback);
         if (!_isDisposed) onOpenSmsRecipientSelection?.call();
         break;
 
       case VoiceCommandType.email:
         _stateNotifier.value = VoiceInteractionState.idle;
         _statusMessage.value = command.spokenFeedback;
-        await _speakGuardedResponse(sessionId, command.spokenFeedback);
+        _speakGuardedResponse(sessionId, command.spokenFeedback);
         if (!_isDisposed) onOpenEmailRecipientSelection?.call();
         break;
 

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:voicebridge/core/services/tts_service.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
 import 'package:voicebridge/features/contacts/services/contacts_service.dart';
+import 'package:voicebridge/features/contacts/services/email_normalizer.dart';
+import 'package:voicebridge/features/speech/models/speech_recognition_config.dart';
 import 'package:voicebridge/features/speech/services/stt_service.dart';
 
 /// Explicit workflow states for voice-guided and manual recipient selection.
@@ -20,6 +22,7 @@ enum RecipientSelectionState {
   selectingDestination,
   listeningForDestinationChoice,
   manualEntry,
+  suggestingEmails,
   confirmingRecipient,
   listeningForConfirmation,
   confirmed,
@@ -61,6 +64,10 @@ class RecipientSelectionController {
   final ValueNotifier<String?> _errorMessageNotifier = ValueNotifier<String?>(
     null,
   );
+  final ValueNotifier<List<EmailSuggestion>> _emailSuggestionsNotifier =
+      ValueNotifier<List<EmailSuggestion>>([]);
+
+  String? _pendingManualEmail;
 
   RecipientSelectionController({
     required this.communicationType,
@@ -83,6 +90,9 @@ class RecipientSelectionController {
   ValueListenable<ConfirmedRecipient?> get confirmedRecipientNotifier =>
       _confirmedRecipientNotifier;
   ValueListenable<String?> get errorMessageNotifier => _errorMessageNotifier;
+  ValueListenable<List<EmailSuggestion>> get emailSuggestionsNotifier =>
+      _emailSuggestionsNotifier;
+  String? get pendingManualEmail => _pendingManualEmail;
 
   RecipientSelectionState get currentState => _stateNotifier.value;
   bool get isListening => _isListeningNotifier.value;
@@ -465,27 +475,187 @@ class RecipientSelectionController {
         ),
       );
     } else {
-      if (!isValidEmail(rawInput)) {
-        _errorMessageNotifier.value =
+      final validation = EmailNormalizer.validate(rawInput);
+      if (!validation.isValid) {
+        final issue =
+            validation.errorMessage ??
             'Please enter a valid email address (e.g. name@example.com).';
+        _errorMessageNotifier.value = issue;
         await _ttsService.speak(
-          'Invalid email address syntax. Please check and try again.',
+          'Invalid email address syntax: $issue. Please check and try again.',
         );
         return;
       }
       _errorMessageNotifier.value = null;
-      final normalized = normalizeEmail(rawInput);
-      await _initiateConfirmation(
-        sessionId: sessionId,
-        recipient: ConfirmedRecipient(
-          type: CommunicationType.email,
-          displayName: null,
-          destination: normalized,
-          label: 'Manual entry',
-          isManual: true,
-        ),
-      );
+      final normalized = validation.normalizedEmail;
+      _pendingManualEmail = normalized;
+
+      // Suggest nearest saved emails if any
+      final suggestions = await _contactsService.suggestNearestEmails(rawInput);
+      if (_isDisposed || sessionId != _activeSessionId) return;
+
+      if (suggestions.isNotEmpty) {
+        _emailSuggestionsNotifier.value = suggestions;
+        await _presentEmailSuggestions(sessionId, normalized, suggestions);
+      } else {
+        await _initiateConfirmation(
+          sessionId: sessionId,
+          recipient: ConfirmedRecipient(
+            type: CommunicationType.email,
+            displayName: null,
+            destination: normalized,
+            label: 'Manual entry',
+            isManual: true,
+          ),
+        );
+      }
     }
+  }
+
+  /// Presents nearest matching saved email suggestions to the user.
+  Future<void> _presentEmailSuggestions(
+    int sessionId,
+    String enteredEmail,
+    List<EmailSuggestion> suggestions,
+  ) async {
+    if (_isDisposed || sessionId != _activeSessionId) return;
+
+    _stateNotifier.value = RecipientSelectionState.suggestingEmails;
+    final count = suggestions.length > 5 ? 5 : suggestions.length;
+
+    final buffer = StringBuffer();
+    buffer.write('I found $count saved email suggestions from your contacts. ');
+
+    for (int i = 0; i < count; i++) {
+      final numberWord = _numberToWord(i + 1);
+      final sugg = suggestions[i];
+      final spokenEmail = EmailNormalizer.formatForSpeech(sugg.email);
+      if (sugg.contactName != null && sugg.contactName!.isNotEmpty) {
+        buffer.write('Say $numberWord for ${sugg.contactName}: $spokenEmail. ');
+      } else {
+        buffer.write('Say $numberWord for $spokenEmail. ');
+      }
+    }
+
+    final spokenEntered = EmailNormalizer.formatForSpeech(enteredEmail);
+    buffer.write('Or say use my entered address to keep $spokenEntered.');
+
+    final prompt = buffer.toString().trim();
+    _statusMessageNotifier.value = prompt;
+
+    await _ttsService.speakAndWait(prompt);
+    if (_isDisposed || sessionId != _activeSessionId) return;
+
+    await _startListeningForState(
+      sessionId: sessionId,
+      targetState: RecipientSelectionState.suggestingEmails,
+      statusText: 'Listening for suggestion choice (say one, two, or use my entered address)...',
+      onRecognized: (transcript) => _onEmailSuggestionChoiceRecognized(
+        sessionId,
+        transcript,
+        suggestions,
+        enteredEmail,
+      ),
+    );
+  }
+
+  /// Evaluates speech choice for email suggestions.
+  Future<void> _onEmailSuggestionChoiceRecognized(
+    int sessionId,
+    String transcript,
+    List<EmailSuggestion> suggestions,
+    String enteredEmail,
+  ) async {
+    if (_isDisposed || sessionId != _activeSessionId) return;
+
+    if (_isCancellationCommand(transcript)) {
+      await cancelWorkflow();
+      return;
+    }
+
+    final clean = transcript.trim().toLowerCase();
+
+    // Check if user requests to keep their entered address
+    if (clean.contains('entered') ||
+        clean.contains('use my') ||
+        clean.contains('my address') ||
+        clean.contains('keep') ||
+        clean.contains('manual') ||
+        clean.contains('original')) {
+      await proceedWithEnteredEmail();
+      return;
+    }
+
+    // Try parsing numbered option (1..5)
+    final selectedIndex = _parseOptionIndex(transcript);
+    final count = suggestions.length > 5 ? 5 : suggestions.length;
+    if (selectedIndex != null && selectedIndex >= 0 && selectedIndex < count) {
+      await selectEmailSuggestion(suggestions[selectedIndex]);
+      return;
+    }
+
+    // Try matching contact name or email username
+    for (int i = 0; i < count; i++) {
+      final s = suggestions[i];
+      if (s.contactName != null &&
+          clean.contains(s.contactName!.toLowerCase())) {
+        await selectEmailSuggestion(s);
+        return;
+      }
+      final sUser = s.email.split('@').first.toLowerCase();
+      if (clean.contains(sUser)) {
+        await selectEmailSuggestion(s);
+        return;
+      }
+    }
+
+    await _handleUnrecognizedChoice(
+      sessionId: sessionId,
+      feedback:
+          'Option not recognized. Say one, two, or say use my entered address.',
+      onRetry: () =>
+          _presentEmailSuggestions(sessionId, enteredEmail, suggestions),
+    );
+  }
+
+  /// Confirms and proceeds with the user's entered email address without using suggestions.
+  Future<void> proceedWithEnteredEmail() async {
+    if (_isDisposed) return;
+    final int sessionId = ++_activeSessionId;
+
+    final email = _pendingManualEmail;
+    if (email == null) {
+      switchToManualEntry();
+      return;
+    }
+
+    await _initiateConfirmation(
+      sessionId: sessionId,
+      recipient: ConfirmedRecipient(
+        type: CommunicationType.email,
+        displayName: null,
+        destination: email,
+        label: 'Manual entry',
+        isManual: true,
+      ),
+    );
+  }
+
+  /// Selects a specific [EmailSuggestion] from the suggested list.
+  Future<void> selectEmailSuggestion(EmailSuggestion suggestion) async {
+    if (_isDisposed) return;
+    final int sessionId = ++_activeSessionId;
+
+    await _initiateConfirmation(
+      sessionId: sessionId,
+      recipient: ConfirmedRecipient(
+        type: CommunicationType.email,
+        displayName: suggestion.contactName,
+        destination: suggestion.email,
+        label: suggestion.label,
+        isManual: false,
+      ),
+    );
   }
 
   /// Initiates explicit read-back and confirmation for the proposed [recipient].
@@ -571,7 +741,7 @@ class RecipientSelectionController {
 
     _stateNotifier.value = RecipientSelectionState.confirmed;
     final confirmedMsg = communicationType == CommunicationType.sms
-        ? 'Recipient confirmed. SMS message composition is not available yet.'
+        ? 'Recipient confirmed. Proceeding to message composition.'
         : 'Recipient confirmed. Email composition is not available yet.';
     _statusMessageNotifier.value = confirmedMsg;
 
@@ -592,6 +762,28 @@ class RecipientSelectionController {
     _isListeningNotifier.value = true;
     _currentTranscript.value = '';
 
+    // Select context-aware speech recognition settings
+    final SpeechRecognitionContext speechContext;
+    switch (targetState) {
+      case RecipientSelectionState.listeningForName:
+        speechContext = SpeechRecognitionContext.contactName;
+        break;
+      case RecipientSelectionState.manualEntry:
+        speechContext = communicationType == CommunicationType.sms
+            ? SpeechRecognitionContext.phoneNumber
+            : SpeechRecognitionContext.emailAddress;
+        break;
+      case RecipientSelectionState.listeningForConfirmation:
+      case RecipientSelectionState.suggestingEmails:
+      case RecipientSelectionState.listeningForCandidateChoice:
+      case RecipientSelectionState.listeningForDestinationChoice:
+        speechContext = SpeechRecognitionContext.confirmation;
+        break;
+      default:
+        speechContext = SpeechRecognitionContext.generalCommand;
+        break;
+    }
+
     final available = await _sttService.initialize(
       onError: (error) {
         if (_isDisposed || sessionId != _activeSessionId) return;
@@ -601,11 +793,20 @@ class RecipientSelectionController {
         if (_isDisposed || sessionId != _activeSessionId) return;
         if (status == 'notListening') {
           _isListeningNotifier.value = false;
+        } else if (status == 'done') {
+          _isListeningNotifier.value = false;
           if (!_hasProcessedFinalResult) {
-            _handleNoSpeechOrTimeout(
-              sessionId,
-              () => _retryActiveState(targetState),
-            );
+            final transcript = _currentTranscript.value.trim();
+            if (transcript.isNotEmpty) {
+              _hasProcessedFinalResult = true;
+              _unsuccessfulSpeechAttempts = 0;
+              onRecognized(transcript);
+            } else {
+              _handleNoSpeechOrTimeout(
+                sessionId,
+                () => _retryActiveState(targetState),
+              );
+            }
           }
         }
       },
@@ -617,6 +818,7 @@ class RecipientSelectionController {
     }
 
     await _sttService.startListening(
+      context: speechContext,
       onResult: (words, isFinal) {
         if (_isDisposed || sessionId != _activeSessionId) return;
         _currentTranscript.value = words;
@@ -657,6 +859,16 @@ class RecipientSelectionController {
             _activeSessionId,
             cand,
             cand.destinationsFor(communicationType),
+          );
+        }
+        break;
+      case RecipientSelectionState.suggestingEmails:
+        if (_pendingManualEmail != null &&
+            _emailSuggestionsNotifier.value.isNotEmpty) {
+          _presentEmailSuggestions(
+            _activeSessionId,
+            _pendingManualEmail!,
+            _emailSuggestionsNotifier.value,
           );
         }
         break;
@@ -752,6 +964,16 @@ class RecipientSelectionController {
           );
         }
         break;
+      case RecipientSelectionState.suggestingEmails:
+        if (_pendingManualEmail != null &&
+            _emailSuggestionsNotifier.value.isNotEmpty) {
+          await _presentEmailSuggestions(
+            ++_activeSessionId,
+            _pendingManualEmail!,
+            _emailSuggestionsNotifier.value,
+          );
+        }
+        break;
       case RecipientSelectionState.confirmingRecipient:
       case RecipientSelectionState.listeningForConfirmation:
         if (_confirmedRecipientNotifier.value != null) {
@@ -821,6 +1043,7 @@ class RecipientSelectionController {
     _selectedCandidateNotifier.dispose();
     _confirmedRecipientNotifier.dispose();
     _errorMessageNotifier.dispose();
+    _emailSuggestionsNotifier.dispose();
   }
 
   // --- Helper parsing methods ---

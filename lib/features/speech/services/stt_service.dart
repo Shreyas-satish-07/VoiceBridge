@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:voicebridge/features/speech/models/speech_recognition_config.dart';
 
 /// Reusable speech recognition service for VoiceBridge.
 ///
@@ -15,6 +16,10 @@ class SttService {
   final SpeechToText _speechToText;
   bool _isInitialized = false;
   String? _preferredLocaleId;
+
+  // Active listeners dynamically updated on each session
+  Function(String status)? _activeStatusListener;
+  Function(SpeechRecognitionError error)? _activeErrorListener;
 
   SttService._internal({SpeechToText? speechToText})
     : _speechToText = speechToText ?? SpeechToText();
@@ -50,6 +55,9 @@ class SttService {
     Function(String status)? onStatus,
     Function(SpeechRecognitionError error)? onError,
   }) async {
+    _activeStatusListener = onStatus;
+    _activeErrorListener = onError;
+
     if (_isInitialized && _speechToText.isAvailable) {
       return true;
     }
@@ -58,13 +66,13 @@ class SttService {
       final available = await _speechToText.initialize(
         onStatus: (status) {
           debugPrint('SttService status: $status');
-          onStatus?.call(status);
+          _activeStatusListener?.call(status);
         },
         onError: (error) {
           debugPrint(
             'SttService error: ${error.errorMsg} (${error.permanent})',
           );
-          onError?.call(error);
+          _activeErrorListener?.call(error);
         },
         debugLogging: kDebugMode,
       );
@@ -127,16 +135,20 @@ class SttService {
     }
   }
 
-  /// Starts an active speech recognition session.
+  /// Starts an active speech recognition session tailored to [context].
   ///
   /// Returns `true` if listening started successfully.
   Future<bool> startListening({
     required Function(String recognizedWords, bool isFinal) onResult,
     required Function(String status) onStatus,
     required Function(SpeechRecognitionError error) onError,
+    SpeechRecognitionContext? context,
     Duration? listenFor,
     Duration? pauseFor,
   }) async {
+    _activeStatusListener = onStatus;
+    _activeErrorListener = onError;
+
     if (!_isInitialized) {
       final initialized = await initialize(
         onStatus: onStatus,
@@ -149,6 +161,14 @@ class SttService {
       await stopListening();
     }
 
+    final config = context != null
+        ? SpeechRecognitionConfig.forContext(context)
+        : SpeechRecognitionConfig(
+            listenFor: listenFor ?? const Duration(seconds: 15),
+            pauseFor: pauseFor ?? const Duration(seconds: 3),
+            listenMode: ListenMode.confirmation,
+          );
+
     try {
       await _speechToText.listen(
         onResult: (result) {
@@ -156,11 +176,11 @@ class SttService {
         },
         listenOptions: SpeechListenOptions(
           localeId: _preferredLocaleId,
-          listenFor: listenFor ?? const Duration(seconds: 15),
-          pauseFor: pauseFor ?? const Duration(seconds: 4),
           partialResults: true,
           cancelOnError: true,
-          listenMode: ListenMode.confirmation,
+          listenMode: config.listenMode,
+          listenFor: config.listenFor,
+          pauseFor: config.pauseFor,
         ),
       );
 

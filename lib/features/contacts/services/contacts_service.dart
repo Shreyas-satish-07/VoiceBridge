@@ -1,6 +1,32 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
+import 'package:voicebridge/features/contacts/services/contact_matching_service.dart';
+import 'package:voicebridge/features/contacts/services/email_normalizer.dart';
+
+/// Representation of a nearest-match email suggestion retrieved from real device contacts.
+class EmailSuggestion implements Comparable<EmailSuggestion> {
+  final String email;
+  final String? contactName;
+  final String label;
+  final double score;
+
+  const EmailSuggestion({
+    required this.email,
+    this.contactName,
+    required this.label,
+    required this.score,
+  });
+
+  @override
+  int compareTo(EmailSuggestion other) => other.score.compareTo(score);
+
+  @override
+  String toString() =>
+      'EmailSuggestion(email: "$email", contact: "$contactName", score: $score)';
+}
 
 /// Contract for contact data retrieval, enabling seamless testing and mocking.
 abstract class ContactsRepository {
@@ -126,102 +152,124 @@ class ContactsService {
   /// Opens application system settings if permission was permanently denied.
   Future<void> openSettings() => _repository.openSettings();
 
+  final ContactMatchingService _matchingService =
+      const ContactMatchingService();
+
   /// Searches contacts deterministically on-device for the given [query] and [type].
   ///
-  /// Matching strategy:
-  /// 1. Exact full-name match (e.g. "Rahul Kumar" matches "Rahul Kumar").
-  /// 2. Exact token match (e.g. "Rahul" matches "Rahul Kumar" or "Rahul Sharma").
-  /// 3. Prefix token match (e.g. "Rah" matches "Rahul").
-  /// 4. Substring match anywhere in the display name.
-  ///
-  /// Only returns contacts that have at least one valid destination for [type].
+  /// Uses [ContactMatchingService] supporting case-insensitivity, space-independence,
+  /// repeated-character reduction, prefix/token matching, and length-sensitive fuzzy matching.
   Future<List<ContactCandidate>> searchContacts(
     String query,
     CommunicationType type,
   ) async {
-    final cleanQuery = query.trim().toLowerCase();
+    final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
 
-    // Fresh retrieval ensures newly added or edited contacts are immediately reflected
+    final allContacts = await _repository.fetchContacts();
+    return _matchingService.matchContacts(
+      candidates: allContacts,
+      rawQuery: cleanQuery,
+      type: type,
+    );
+  }
+
+  /// Retrieves up to 3 to 5 nearest saved contact email suggestions for a [rawInput] email address.
+  ///
+  /// Uses username similarity, domain matching, character sequence distance, and associated
+  /// contact name relevance to score and rank genuine saved contact emails.
+  Future<List<EmailSuggestion>> suggestNearestEmails(String rawInput) async {
+    final normalizedInput = EmailNormalizer.normalize(rawInput);
+    if (normalizedInput.isEmpty) return [];
+
     final allContacts = await _repository.fetchContacts();
 
-    // Filter by destination availability (must have phone for SMS or email for Email)
-    final eligible = allContacts.where((c) => c.hasDestination(type)).toList();
+    final inputParts = normalizedInput.split('@');
+    final inputUser = inputParts[0];
+    final inputDomain = inputParts.length > 1 ? inputParts[1] : '';
 
-    final List<ContactCandidate> exactMatches = [];
-    final List<ContactCandidate> tokenMatches = [];
-    final List<ContactCandidate> prefixMatches = [];
-    final List<ContactCandidate> substringMatches = [];
+    final List<EmailSuggestion> suggestions = [];
+    final Set<String> seenEmails = {};
 
-    final queryWords = cleanQuery
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    for (final contact in allContacts) {
+      for (final email in contact.emails) {
+        final savedEmailNorm = EmailNormalizer.normalize(email.value);
+        if (savedEmailNorm.isEmpty) continue;
 
-    for (final contact in eligible) {
-      final nameLower = contact.displayName.toLowerCase().trim();
-      final nameWords = nameLower
-          .split(RegExp(r'\s+'))
-          .where((w) => w.isNotEmpty)
-          .toList();
+        // Skip exact matches
+        if (savedEmailNorm == normalizedInput) {
+          continue;
+        }
 
-      // 1. Exact full-name match
-      if (nameLower == cleanQuery) {
-        exactMatches.add(contact);
-        continue;
-      }
+        final savedParts = savedEmailNorm.split('@');
+        final savedUser = savedParts[0];
+        final savedDomain = savedParts.length > 1 ? savedParts[1] : '';
 
-      // 2. Exact token match:
-      // If query is a single word (e.g. "Rahul"), matches any contact with that token.
-      // If query has multiple words (e.g. "Rahul Kumar"), requires all query words to be present.
-      final bool hasTokenMatch = queryWords.length == 1
-          ? nameWords.any((w) => w == cleanQuery)
-          : queryWords.every((qw) => nameWords.contains(qw));
-      if (hasTokenMatch) {
-        tokenMatches.add(contact);
-        continue;
-      }
+        // 1. Username edit distance & similarity
+        final userDist = ContactMatchingService.levenshteinDistance(
+          savedUser,
+          inputUser,
+        );
+        final userMax = max(savedUser.length, inputUser.length);
+        final userSim = userMax > 0 ? (1.0 - (userDist / userMax)) : 0.0;
 
-      // 3. Prefix match:
-      final bool hasPrefixMatch = queryWords.length == 1
-          ? nameWords.any((w) => w.startsWith(cleanQuery)) ||
-                nameLower.startsWith(cleanQuery)
-          : nameLower.startsWith(cleanQuery);
-      if (hasPrefixMatch) {
-        prefixMatches.add(contact);
-        continue;
-      }
+        // 2. Domain similarity
+        double domainBonus = 0.0;
+        if (inputDomain.isNotEmpty && savedDomain.isNotEmpty) {
+          if (inputDomain == savedDomain) {
+            domainBonus = 0.25;
+          } else {
+            final domDist = ContactMatchingService.levenshteinDistance(
+              savedDomain,
+              inputDomain,
+            );
+            final domMax = max(savedDomain.length, inputDomain.length);
+            final domSim = domMax > 0 ? (1.0 - (domDist / domMax)) : 0.0;
+            if (domSim >= 0.7) domainBonus = domSim * 0.15;
+          }
+        }
 
-      // 4. Substring match
-      if (nameLower.contains(cleanQuery)) {
-        substringMatches.add(contact);
+        // 3. Contact name relevance (e.g. contact "Rakesh" matches user input "rakesh@...")
+        double nameBonus = 0.0;
+        final contactNameNorm = ContactMatchingService.removeWhitespace(
+          ContactMatchingService.normalizeString(contact.displayName),
+        );
+        if (contactNameNorm.isNotEmpty && inputUser.isNotEmpty) {
+          if (contactNameNorm.contains(inputUser) ||
+              inputUser.contains(contactNameNorm)) {
+            nameBonus = 0.25;
+          }
+        }
+
+        // 4. Substring / prefix bonus
+        double prefixBonus = 0.0;
+        if (savedUser.startsWith(inputUser) ||
+            inputUser.startsWith(savedUser)) {
+          prefixBonus = 0.15;
+        }
+
+        final totalScore =
+            (userSim * 0.50) + domainBonus + nameBonus + prefixBonus;
+
+        // Relevance threshold: minimum 0.45 score
+        if (totalScore >= 0.45) {
+          if (seenEmails.add(savedEmailNorm)) {
+            suggestions.add(
+              EmailSuggestion(
+                email: email.value.trim(),
+                contactName: contact.displayName.trim().isNotEmpty
+                    ? contact.displayName.trim()
+                    : null,
+                label: email.label,
+                score: totalScore,
+              ),
+            );
+          }
+        }
       }
     }
 
-    // Sort alphabetically within tiers
-    int compareByName(ContactCandidate a, ContactCandidate b) =>
-        a.displayName.compareTo(b.displayName);
-
-    exactMatches.sort(compareByName);
-    tokenMatches.sort(compareByName);
-    prefixMatches.sort(compareByName);
-    substringMatches.sort(compareByName);
-
-    // Merge ranked results while preserving deduplication
-    final Set<String> seenIds = {};
-    final List<ContactCandidate> results = [];
-
-    for (final c in [
-      ...exactMatches,
-      ...tokenMatches,
-      ...prefixMatches,
-      ...substringMatches,
-    ]) {
-      if (seenIds.add(c.id)) {
-        results.add(c);
-      }
-    }
-
-    return results;
+    suggestions.sort();
+    return suggestions.take(5).toList();
   }
 }

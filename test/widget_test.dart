@@ -2,6 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voicebridge/app.dart';
+import 'package:voicebridge/features/communication/controllers/sms_composition_controller.dart';
+import 'package:voicebridge/features/communication/screens/sms_composition_screen.dart';
+import 'package:voicebridge/features/communication/services/sms_service.dart';
 import 'package:voicebridge/features/contacts/models/recipient.dart';
 import 'package:voicebridge/features/contacts/screens/recipient_selection_screen.dart';
 import 'package:voicebridge/features/home/screens/home_screen.dart';
@@ -9,6 +12,19 @@ import 'package:voicebridge/features/home/widgets/communication_action_card.dart
 import 'package:voicebridge/features/home/widgets/help_dialog.dart';
 import 'package:voicebridge/features/home/widgets/home_header.dart';
 import 'package:voicebridge/features/home/widgets/voice_action_button.dart';
+
+class _WidgetTestSmsLauncher implements SmsLauncher {
+  Uri? launchedUri;
+
+  @override
+  Future<bool> canLaunchSms(Uri uri) async => true;
+
+  @override
+  Future<bool> launchSms(Uri uri) async {
+    launchedUri = uri;
+    return true;
+  }
+}
 
 void main() {
   final List<String> spokenMessages = [];
@@ -104,7 +120,9 @@ void main() {
         );
         expect(
           spokenMessages.first,
-          contains('Recipient selection is available'),
+          contains(
+            'SMS recipient selection and message composition are active',
+          ),
         );
 
         // 2. Verify HomeHeader is present
@@ -126,7 +144,8 @@ void main() {
         expect(find.byType(CommunicationActionCard), findsNWidgets(2));
         expect(find.text('Send SMS'), findsOneWidget);
         expect(find.text('Send Email'), findsOneWidget);
-        expect(find.text('Recipient Selection Active'), findsNWidgets(2));
+        expect(find.text('SMS Composition Active'), findsOneWidget);
+        expect(find.text('Recipient Selection Active'), findsOneWidget);
       },
     );
 
@@ -208,9 +227,11 @@ void main() {
 
         // Verify HelpDialog contents
         expect(find.byType(HelpDialog), findsOneWidget);
-        expect(find.text('Current Status (Milestone 5)'), findsOneWidget);
+        expect(find.text('Current Status (Milestone 6)'), findsOneWidget);
         expect(
-          find.textContaining('Recipient selection active for SMS and Email'),
+          find.textContaining(
+            'Voice-guided SMS recipient selection & composition active',
+          ),
           findsOneWidget,
         );
 
@@ -273,10 +294,107 @@ void main() {
         expect(find.text('Recipient Confirmed!'), findsOneWidget);
         expect(
           find.textContaining(
-            'SMS message composition and sending will be implemented in Milestone 6.',
+            'Recipient confirmed. You can now compose and dictate your SMS message.',
           ),
           findsOneWidget,
         );
+        expect(find.text('Compose SMS Message'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'SmsCompositionScreen renders recipient, character count, and opens SMS composer',
+      (WidgetTester tester) async {
+        const testRecipient = ConfirmedRecipient(
+          type: CommunicationType.sms,
+          displayName: 'Pappa',
+          destination: '+919876543210',
+          label: 'Mobile',
+        );
+
+        final mockLauncher = _WidgetTestSmsLauncher();
+        final testController = SmsCompositionController(
+          initialRecipient: testRecipient,
+          initialMessage: 'Arriving soon at 5 PM',
+          smsService: SmsService(launcher: mockLauncher),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SmsCompositionScreen(
+              recipient: testRecipient,
+              controller: testController,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Verify Confirmed Recipient Card
+        expect(find.text('Pappa'), findsOneWidget);
+        expect(find.text('+919876543210'), findsOneWidget);
+        expect(find.text('Change'), findsOneWidget);
+
+        // 2. Verify Message Input Field and Character Count
+        expect(find.text('Arriving soon at 5 PM'), findsOneWidget);
+        expect(find.text('21 characters'), findsOneWidget);
+
+        // 3. Verify Action Buttons
+        expect(find.text('Open SMS Composer'), findsOneWidget);
+        expect(find.text('Continue Dictating'), findsOneWidget);
+        expect(find.text('Read Message Aloud'), findsOneWidget);
+        expect(find.text('Review & Verify'), findsOneWidget);
+
+        // 4. Tap Open SMS Composer
+        await tester.ensureVisible(find.text('Open SMS Composer'));
+        await tester.tap(find.text('Open SMS Composer'));
+        await tester.pumpAndSettle();
+
+        // Verify Composer Opened Banner
+        expect(find.text('Messaging Application Opened'), findsOneWidget);
+        expect(
+          find.text(
+            'Review the message and use its Send button to complete sending.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Return to Home'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'SmsCompositionScreen renders without overflow at 200% font scale',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1280);
+        tester.view.devicePixelRatio = 2.0;
+
+        const testRecipient = ConfirmedRecipient(
+          type: CommunicationType.sms,
+          displayName: 'Pappa',
+          destination: '+919876543210',
+          label: 'Mobile',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(2.0),
+                size: Size(400, 640),
+              ),
+              child: const SmsCompositionScreen(
+                recipient: testRecipient,
+                initialMessage: 'Accessible text scaling test message',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Compose SMS'), findsOneWidget);
+        expect(find.text('Pappa'), findsOneWidget);
+        expect(find.text('Open SMS Composer'), findsOneWidget);
+
+        addTearDown(() => tester.view.reset());
       },
     );
 

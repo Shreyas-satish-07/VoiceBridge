@@ -29,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _welcomeMessage =
       'Welcome to VoiceBridge, your accessible communication assistant. '
       'Tap Start speaking and say send SMS, send email, or help. '
-      'Recipient selection is available, while message composition is not yet enabled.';
+      'SMS recipient selection and message composition are active.';
 
   @override
   void initState() {
@@ -84,7 +84,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _navigateToRecipientSelection(CommunicationType type) {
-    _voiceController.cancelSession();
+    if (_voiceController.isListening) {
+      _voiceController.cancelSession();
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => RecipientSelectionScreen(communicationType: type),
@@ -332,8 +334,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       CommunicationActionCard(
                         icon: Icons.chat_bubble_outline,
                         title: 'Send SMS',
-                        description: 'Select recipient to compose SMS',
-                        statusLabel: 'Recipient Selection Active',
+                        description: 'Select recipient and dictate SMS message',
+                        statusLabel: 'SMS Composition Active',
                         onTap: () => _navigateToRecipientSelection(
                           CommunicationType.sms,
                         ),

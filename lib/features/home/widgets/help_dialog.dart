@@ -69,22 +69,31 @@ class HelpDialog extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
-              title: 'Current Status (Milestone 5)',
+              title: 'How to Compose SMS with Voice',
               content:
-                  '• Recipient selection active for SMS and Email.\n'
-                  '• Real Android contacts search with local deterministic matching active.\n'
-                  '• Numbered voice candidate choices and destination picker active.\n'
-                  '• Accessible manual recipient entry fallback active.\n'
-                  '• Spoken read-back and explicit confirmation active.\n'
-                  '• Note: Message composition (subject and body dictation) is scheduled for upcoming milestones.',
+                  '1. Select Recipient: Say "Send SMS" or tap the SMS card. Search contacts by speaking a name, or enter a number manually.\n'
+                  '2. Dictate Message: After confirming the recipient, speak your message naturally.\n'
+                  '3. Continue or Edit: Say "Continue dictating" to append more content, or edit directly in the text box.\n'
+                  '4. Review & Confirm: Listen to the spoken read-back of recipient and message. Say "Confirm" to open the messaging app.\n'
+                  '5. Send: The official Android messaging application opens with recipient and message populated. Use its Send button to complete sending.\n'
+                  '6. Cancel: Say "Cancel" at any time to abort safely.',
+            ),
+            const SizedBox(height: AppTheme.spacingMedium),
+            _buildSection(
+              title: 'Current Status (Milestone 6)',
+              content:
+                  '• Voice-guided SMS recipient selection & composition active.\n'
+                  '• Real Android contacts search with intelligent matching active.\n'
+                  '• Dictation, continuous appending, and manual editing active.\n'
+                  '• Explicit final confirmation and Android SMS composer integration active.\n'
+                  '• Email recipient selection with intelligent suggestions active (Email composition scheduled for Milestone 7).',
             ),
             const SizedBox(height: AppTheme.spacingMedium),
             _buildSection(
               title: 'Upcoming Milestones',
               content:
-                  '• Milestone 6: Android SMS composer integration.\n'
-                  '• Milestone 7: Android Email client integration.\n'
-                  '• Milestone 8: Spoken error recovery & offline robustness.',
+                  '• Milestone 7: Voice-based Email composition and Android email client integration.\n'
+                  '• Milestone 8: Spoken error recovery, accessibility refinement, and offline robustness.',
             ),
           ],
         ),
